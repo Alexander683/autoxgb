@@ -157,7 +157,7 @@ def create_app(
         dataset_id: int
         name: str = "Experiment"
         target_column: str
-        task: Optional[Literal["auto", "classification", "regression"]] = "auto"
+        task: Optional[Literal["auto", "classification", "regression", "forecasting"]] = "auto"
         timestamp_column: Optional[str] = None
         split_by: Literal["row", "period"] = "row"
         cv: Literal["walk_forward", "purged_kfold"] = "walk_forward"

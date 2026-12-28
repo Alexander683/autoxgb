@@ -56,7 +56,7 @@ def test_create_experiment_rejects_missing_dataset_columns(tmp_path, overrides, 
         assert client.get("/api/experiments").json() == []
 
 
-@pytest.mark.parametrize("task", ["auto", None])
+@pytest.mark.parametrize("task", ["auto", "forecasting", None])
 def test_create_experiment_accepts_valid_request(tmp_path, task):
     with TestClient(create_app(str(tmp_path))) as client:
         dataset_id = _upload_sample_dataset(client)
