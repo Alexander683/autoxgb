@@ -34,7 +34,8 @@ from pathlib import Path
 from autoxgb import AutoXGBTrainer
 from autoxgb._model_files import SIDECARS
 from autoxgb._jobs import JobRunner
-from autoxgb.api._training import train_experiment
+from autoxgb.api._training import read_dataset, train_experiment
+from autoxgb.workspace import SUPPORTED_SUFFIXES
 from autoxgb._studio_data import DATABASE, MIGRATIONS, migrate
 from autoxgb.validation.splitter import parse_gap
 from autoxgb.assistant import SuggestionsEngine
@@ -250,10 +251,7 @@ def create_app(
         try:
             filepath = data_path / d["filepath"]
             if filepath.exists():
-                if filepath.suffix.lower() == ".parquet":
-                    df = pd.read_parquet(filepath).head(100)
-                else:
-                    df = pd.read_csv(filepath, nrows=100)
+                df = read_dataset(filepath, nrows=100)
                 d["preview"] = df.to_dict(orient="records")
                 d["stats"] = df.describe().to_dict()
         except Exception:
@@ -267,12 +265,15 @@ def create_app(
         file: UploadFile = File(...), name: Optional[str] = None, description: str = ""
     ):
         """Upload a new dataset."""
-        if not file.filename or not file.filename.endswith((".csv", ".parquet")):
-            raise HTTPException(status_code=400, detail="Only CSV and Parquet files are supported")
+        ext = Path(file.filename).suffix.lower() if file.filename else ""
+        if ext not in SUPPORTED_SUFFIXES:
+            raise HTTPException(
+                status_code=400, detail="Only .csv, .parquet and .pq files are supported"
+            )
 
         # Generate unique filename
-        ext = Path(file.filename).suffix
-        unique_name = f"{uuid.uuid4()}{ext}"
+        stored_ext = ".csv" if ext == ".csv" else ".parquet"
+        unique_name = f"{uuid.uuid4()}{stored_ext}"
         filepath = datasets_dir / unique_name
 
         # Save file
@@ -281,10 +282,7 @@ def create_app(
 
         # Load and analyze
         try:
-            if ext == ".csv":
-                df = pd.read_csv(filepath)
-            else:
-                df = pd.read_parquet(filepath)
+            df = read_dataset(filepath)
 
             rows = len(df)
             columns = len(df.columns)
@@ -379,7 +377,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="Dataset file not found")
 
         # Load data
-        df = pd.read_csv(filepath) if filepath.suffix == ".csv" else pd.read_parquet(filepath)
+        df = read_dataset(filepath)
 
         # Analyze with suggestions engine
         engine = SuggestionsEngine()

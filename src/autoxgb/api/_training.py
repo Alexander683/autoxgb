@@ -15,6 +15,14 @@ from autoxgb._jobs import Worker
 from autoxgb._model_files import SIDECARS
 
 
+def read_dataset(filepath: Path, nrows: int | None = None) -> pd.DataFrame:
+    """Read a stored Studio dataset by its suffix (case-insensitive)."""
+    if filepath.suffix.lower() in {".parquet", ".pq"}:
+        df = pd.read_parquet(filepath)
+        return df.head(nrows) if nrows is not None else df
+    return pd.read_csv(filepath, nrows=nrows)
+
+
 def train_experiment(job: Worker) -> None:
     data_path = job.path.parent
     models_dir = data_path / "models"
@@ -50,7 +58,7 @@ def train_experiment(job: Worker) -> None:
 
     # Load data
     filepath = data_path / dataset_path
-    df = pd.read_csv(filepath) if filepath.suffix == ".csv" else pd.read_parquet(filepath)
+    df = read_dataset(filepath)
 
     update_progress(10, "Preparing features...")
 
