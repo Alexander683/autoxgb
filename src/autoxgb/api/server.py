@@ -157,7 +157,7 @@ def create_app(
         dataset_id: int
         name: str = "Experiment"
         target_column: str
-        task: Optional[str] = "auto"
+        task: Optional[Literal["auto", "classification", "regression"]] = "auto"
         timestamp_column: Optional[str] = None
         split_by: Literal["row", "period"] = "row"
         cv: Literal["walk_forward", "purged_kfold"] = "walk_forward"
@@ -165,8 +165,8 @@ def create_app(
         embargo: int = Field(default=0, ge=0, strict=True)
         entity_column: Optional[str] = None
         gap: int | str = 0
-        n_trials: int = 50
-        test_size: float = 0.2
+        n_trials: int = Field(default=50, ge=1, strict=True)
+        test_size: float = Field(default=0.2, gt=0, lt=1, allow_inf_nan=False)
         horizon: Optional[int] = 30
         frequency: Optional[str] = "D"
 
@@ -561,10 +561,23 @@ def create_app(
 
         def insert(db: sqlite3.Connection) -> int:
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute(
-                "SELECT 1 FROM datasets WHERE id=?", (request.dataset_id,)
-            ).fetchone():
+            row = db.execute(
+                "SELECT column_names FROM datasets WHERE id=?", (request.dataset_id,)
+            ).fetchone()
+            if not row:
                 raise HTTPException(status_code=404, detail="Dataset not found")
+            if row["column_names"] is not None:
+                columns = set(json.loads(row["column_names"]))
+                for label, column in (
+                    ("target_column", request.target_column),
+                    ("timestamp_column", request.timestamp_column),
+                    ("entity_column", request.entity_column),
+                ):
+                    if column is not None and column not in columns:
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"{label} '{column}' is not in the dataset",
+                        )
             cursor = db.execute(
                 """INSERT INTO experiments (name, dataset_id, target_column, task, status, config)
                    VALUES (?, ?, ?, ?, 'queued', ?)""",
