@@ -657,6 +657,40 @@ class Workspace:
         record()
         return _jsonable(out)
 
+    def reason_codes(
+        self,
+        model_id: str,
+        data_path: str | Path,
+        max_reasons: int = 4,
+        codes: str | Path | dict[str, Any] | None = None,
+        n_samples: int = 500,
+    ) -> dict[str, Any]:
+        """Principal adverse-action reasons per row: SHAP folded to input columns,
+        adverse contributions only, optionally mapped via a YAML/CSV reason-code table."""
+        max_reasons = _require_positive_int("max_reasons", max_reasons)
+        n_samples = _require_positive_int("n_samples", n_samples)
+        meta = self.get_model(model_id)
+        trainer = self.load_trainer(model_id)
+        df = self.load_data(data_path)
+        record = self._scoring_guard(model_id, df, labelled=False, source="adverse_action_reasons")
+        X = self._features_for(meta, df)
+
+        from autoxgb.explainability.reason_codes import compute_reason_codes
+
+        try:
+            out = compute_reason_codes(
+                trainer,
+                X,
+                max_reasons=max_reasons,
+                codes=codes,
+                n_background=n_samples,
+            )
+        except ValueError as exc:
+            raise WorkspaceError(str(exc)) from exc
+        out["model_id"] = model_id
+        record()
+        return _jsonable(out)
+
     def _shap_importance(
         self, trainer: AutoXGBTrainer, X: pd.DataFrame, top_k: int = 20
     ) -> list[dict[str, Any]]:
