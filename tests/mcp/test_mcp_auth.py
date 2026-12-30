@@ -95,6 +95,12 @@ def test_auth_on(server):
         r = client.post("/mcp", json=call, headers=reader)
         assert r.status_code == 403
         assert 'scope="train"' in r.headers["www-authenticate"]
+        # Scoring/explanation tools can append governed holdout_scored ledger entries.
+        for name in ("predict", "explain_model", "adverse_action_reasons"):
+            scoring_call = _rpc("tools/call", {"name": name, "arguments": {"model_id": "nope"}})
+            r = client.post("/mcp", json=scoring_call, headers=reader)
+            assert r.status_code == 403, name
+            assert 'scope="train"' in r.headers["www-authenticate"]
         # Batched calls are checked one by one.
         r = client.post(
             "/mcp",

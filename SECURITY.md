@@ -108,8 +108,8 @@ default; local single-user use needs no setup.
 
 | Scope | Studio API | MCP tools |
 | --- | --- | --- |
-| `read` | `GET` routes, `POST /api/models/{id}/predict` | read-only tools (`list_models`, `predict`, `explain_model`, ...) |
-| `train` | `read`, plus uploads, training, cancelling, reports | every other tool |
+| `read` | `GET` routes, `POST /api/models/{id}/predict` | read-only tools (`profile_dataset`, `list_models`, `get_model`, `inventory`, ...) |
+| `train` | `read`, plus uploads, training, cancelling, reports | every other tool (including `predict`, `explain_model`, `adverse_action_reasons`, `check_stability`, and `compare_models`, which can append `holdout_scored` or inventory records) |
 | `admin` | `train`, plus every `DELETE`, `PATCH /api/models/{id}/active` and `GET /api/models/{id}/download` (a pickle) | same as `train` |
 
 `admin` includes `train`, and `train` includes `read`. `/health` stays public for

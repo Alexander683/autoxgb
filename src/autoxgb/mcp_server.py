@@ -63,7 +63,8 @@ tuning is the default. Purged k-fold tuning can train on later rows. Metrics est
 performance on held-out data. Never present model output as investment advice.
 A model fitted in a governed experiment keeps its out-of-time holdout sealed here too:
 compare_models on sealed rows returns ok=false with error.code HOLDOUT_SEALED, and
-predict, check_stability and explain_model on those rows are recorded in its ledger.
+predict, check_stability, explain_model and adverse_action_reasons on those rows are
+recorded in its ledger.
 """
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
@@ -340,7 +341,7 @@ def create_server(
         """Return saved model evidence and fields requiring institution input."""
         return ws.inventory(model_id)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(annotations=WRITES)
     @_log_tool
     def predict(
         model_id: str,
@@ -392,7 +393,7 @@ def create_server(
         No outcome column is required."""
         return ws.monitor(model_id, path)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(annotations=WRITES)
     @_log_tool
     def explain_model(
         model_id: str,
@@ -405,7 +406,7 @@ def create_server(
         for a single-row breakdown (base value + top contributions)."""
         return ws.explain(model_id, data_path=path, top_k=top_k, row_index=row_index)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(annotations=WRITES)
     @_log_tool
     def adverse_action_reasons(
         model_id: str,
