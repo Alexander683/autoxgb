@@ -94,8 +94,11 @@ class Workspace:
         self.models_dir = self.root / "models"
         self.models_dir.mkdir(parents=True, exist_ok=True)
         self._experiment_index_lock = threading.Lock()
-        self._experiment_ledger_cache: dict[str, tuple[tuple[int, int, int], frozenset[str]]] = {}
+        self._experiment_ledger_cache: dict[
+            str, tuple[tuple[int, int, int], tuple[tuple[str, str | None], ...]]
+        ] = {}
         self._model_experiment_index: dict[str, str] = {}
+        self._model_hash_index: dict[str, tuple[str, str]] = {}
 
         if allowed_dirs is None:
             env = os.environ.get("AUTOXGB_ALLOWED_DIRS", "")
@@ -413,12 +416,18 @@ class Workspace:
             if experiment_id is None:
                 self._experiment_ledger_cache.clear()
                 self._model_experiment_index.clear()
+                self._model_hash_index.clear()
                 return
             self._experiment_ledger_cache.pop(experiment_id, None)
             self._model_experiment_index = {
                 mid: eid
                 for mid, eid in self._model_experiment_index.items()
                 if eid != experiment_id
+            }
+            self._model_hash_index = {
+                digest: pair
+                for digest, pair in self._model_hash_index.items()
+                if pair[1] != experiment_id
             }
 
     def governed_experiment(self, model_id: str) -> GovernedExperiment | None:
@@ -836,19 +845,30 @@ class Workspace:
 def scoring_guard_for_file(
     model_path: str | Path, frame: pd.DataFrame, *, labelled: bool, source: str
 ) -> Callable[[], None]:
-    """Apply the holdout seal to a model given by file, when it is a workspace model.
+    """Apply the holdout seal to a model given by file, including copies outside the workspace.
 
-    The CLI loads models by path. A ``model.pkl`` inside the workspace (``AUTOXGB_HOME``)
-    is looked up by its model id; any other file gets a no-op.
+    A ``model.pkl`` inside ``AUTOXGB_HOME/models/<id>/`` is looked up directly by model id.
+    Any other readable file is matched by its SHA-256 fingerprint against governed fit
+    ledger entries so copied governed models remain subject to their experiment's seal.
     """
     path = Path(model_path).expanduser().resolve()
     root = _default_root()
     folder = path.parent
-    if path.name != "model.pkl" or folder.parent != root / "models":
+    if (
+        path.name == "model.pkl"
+        and folder.parent == root / "models"
+        and (folder / "meta.json").exists()
+    ):
+        return Workspace(root)._scoring_guard(folder.name, frame, labelled=labelled, source=source)
+    if not path.is_file() or not (root / "experiments").is_dir():
         return _nothing_to_record
-    if not (folder / "meta.json").exists():
+    from autoxgb.governance.experiment import _file_sha256, experiment_for_model_hash
+
+    match = experiment_for_model_hash(Workspace(root), _file_sha256(path))
+    if match is None:
         return _nothing_to_record
-    return Workspace(root)._scoring_guard(folder.name, frame, labelled=labelled, source=source)
+    model_id, experiment = match
+    return experiment.check_scoring(model_id, frame, labelled=labelled, source=source)
 
 
 def predict_with_probabilities(
