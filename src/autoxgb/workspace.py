@@ -23,6 +23,7 @@ import hashlib
 import json
 import math
 import os
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -92,6 +93,9 @@ class Workspace:
         self.root = _default_root(root)
         self.models_dir = self.root / "models"
         self.models_dir.mkdir(parents=True, exist_ok=True)
+        self._experiment_index_lock = threading.Lock()
+        self._experiment_ledger_cache: dict[str, tuple[tuple[int, int, int], frozenset[str]]] = {}
+        self._model_experiment_index: dict[str, str] = {}
 
         if allowed_dirs is None:
             env = os.environ.get("AUTOXGB_ALLOWED_DIRS", "")
@@ -402,6 +406,20 @@ class Workspace:
             temp.replace(folder / filename)
         finally:
             temp.unlink(missing_ok=True)
+
+    def invalidate_experiment_index(self, experiment_id: str | None = None) -> None:
+        """Drop cached model-to-experiment ledger entries so the next lookup refreshes them."""
+        with self._experiment_index_lock:
+            if experiment_id is None:
+                self._experiment_ledger_cache.clear()
+                self._model_experiment_index.clear()
+                return
+            self._experiment_ledger_cache.pop(experiment_id, None)
+            self._model_experiment_index = {
+                mid: eid
+                for mid, eid in self._model_experiment_index.items()
+                if eid != experiment_id
+            }
 
     def governed_experiment(self, model_id: str) -> GovernedExperiment | None:
         """The governed experiment that fitted ``model_id``, or ``None`` for other models.
