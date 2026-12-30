@@ -102,10 +102,41 @@ def list_experiments(
 
 def experiment_for_model(workspace: Workspace, model_id: str) -> GovernedExperiment | None:
     """The governed experiment whose ledger records a fit of ``model_id``, or ``None``."""
-    for path in sorted(_experiments_dir(workspace).glob("*/ledger.jsonl")):
-        if any(e.get("model_id") == model_id for e in ExperimentLedger(path).entries("fit")):
-            return GovernedExperiment(path.parent.name, workspace)
-    return None
+    root = _experiments_dir(workspace)
+    with workspace._experiment_index_lock:
+        seen: set[str] = set()
+        dirty = False
+        for path in sorted(root.glob("*/ledger.jsonl")):
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            exp_id = path.parent.name
+            seen.add(exp_id)
+            stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+            cached = workspace._experiment_ledger_cache.get(exp_id)
+            if cached is None or cached[0] != stamp:
+                models = frozenset(
+                    str(e["model_id"])
+                    for e in ExperimentLedger(path).entries("fit")
+                    if e.get("model_id")
+                )
+                workspace._experiment_ledger_cache[exp_id] = (stamp, models)
+                dirty = True
+        removed = workspace._experiment_ledger_cache.keys() - seen
+        if removed:
+            for exp_id in removed:
+                del workspace._experiment_ledger_cache[exp_id]
+            dirty = True
+        if dirty:
+            index: dict[str, str] = {}
+            for exp_id in sorted(workspace._experiment_ledger_cache):
+                _, models = workspace._experiment_ledger_cache[exp_id]
+                for mid in models:
+                    index.setdefault(mid, exp_id)
+            workspace._model_experiment_index = index
+        experiment_id = workspace._model_experiment_index.get(model_id)
+    return GovernedExperiment(experiment_id, workspace) if experiment_id is not None else None
 
 
 class GovernedExperiment:
@@ -564,6 +595,7 @@ class GovernedExperiment:
             },
             after_unseal=after_unseal,
         )
+        self.workspace.invalidate_experiment_index(self.experiment_id)
         self.workspace._refresh_artefact(meta["model_id"])
         return {
             "ok": True,

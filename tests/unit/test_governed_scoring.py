@@ -285,3 +285,51 @@ def test_benchmark_allows_development_rows_and_records_unsealed_access(setup):
     assert entry["source"] == "compare_models_benchmark_train"
     assert entry["rows"] == entry["scored_rows"] == SEALED_ROWS
     assert exp.ledger.verify() == []
+
+
+def test_experiment_for_model_caches_ledgers_and_invalidates_on_change(setup, monkeypatch):
+    from autoxgb.governance.ledger import ExperimentLedger
+
+    ws, exp, model = setup["ws"], setup["exp"], setup["governed"]
+    second = GovernedExperiment.start(
+        setup["full"],
+        "default",
+        time_column="application_date",
+        holdout_start=HOLDOUT_START,
+        holdout_end=HOLDOUT_END,
+        workspace=ws,
+    )
+
+    reads: list[str] = []
+    real_entries = ExperimentLedger.entries
+
+    def counting_entries(self, event=None):
+        reads.append(self.path.parent.name)
+        return real_entries(self, event=event)
+
+    monkeypatch.setattr(ExperimentLedger, "entries", counting_entries)
+
+    # Cold lookup indexes each experiment ledger once.
+    assert ws.governed_experiment(model).experiment_id == exp.experiment_id
+    assert sorted(reads) == sorted([exp.experiment_id, second.experiment_id])
+
+    # Subsequent lookups hit the cached index without re-reading any ledger.
+    reads.clear()
+    assert ws.governed_experiment(model).experiment_id == exp.experiment_id
+    assert ws.governed_experiment(setup["plain"]) is None
+    assert ws.governed_experiment("not-a-model") is None
+    assert reads == []
+
+    # Appending a new fit to one ledger re-reads only that ledger.
+    real_append = ExperimentLedger.append
+    real_append(second.ledger, "fit", fit=1, model_id="synthetic-model-2")
+    reads.clear()
+    assert ws.governed_experiment("synthetic-model-2").experiment_id == second.experiment_id
+    assert reads == [second.experiment_id]
+
+    # Removing an experiment evicts its models from the cached index.
+    shutil.rmtree(second.dir)
+    reads.clear()
+    assert ws.governed_experiment("synthetic-model-2") is None
+    assert ws.governed_experiment(model).experiment_id == exp.experiment_id
+    assert reads == []
