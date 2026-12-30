@@ -405,6 +405,19 @@ def create_server(
         for a single-row breakdown (base value + top contributions)."""
         return ws.explain(model_id, data_path=path, top_k=top_k, row_index=row_index)
 
+    @mcp.tool(annotations=READ_ONLY)
+    @_log_tool
+    def adverse_action_reasons(
+        model_id: str,
+        path: str,
+        max_reasons: int = 4,
+        codes: str | None = None,
+    ) -> dict[str, Any]:
+        """Principal adverse-action reasons per row: fold encoded SHAP contributions back
+        to input columns, keep only positive (adverse) contributions ranked by size up to
+        max_reasons, and optionally map features through a YAML or CSV reason-code table."""
+        return ws.reason_codes(model_id, path, max_reasons=max_reasons, codes=codes)
+
     @mcp.tool(annotations=WRITES)
     @_log_tool
     def generate_model_card(

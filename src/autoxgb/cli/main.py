@@ -960,6 +960,115 @@ def explain(
 
 
 @app.command()
+def reasons(
+    model_path: Path = typer.Argument(..., help="Path to trained model (.pkl)"),
+    data_path: Path = typer.Argument(..., help="Data to explain (CSV/Parquet)"),
+    output: Path = typer.Option(
+        Path("reasons.json"), "--output", "-o", help="Output path (.json or .csv)"
+    ),
+    max_reasons: int = typer.Option(
+        4, "--max-reasons", min=1, help="Maximum adverse reasons per row"
+    ),
+    codes: Optional[Path] = typer.Option(
+        None, "--codes", help="Optional YAML or CSV reason-code mapping table"
+    ),
+    n_samples: int = typer.Option(
+        500, "--n-samples", min=1, help="Background sample size for SHAP"
+    ),
+    allow_unsigned: bool = typer.Option(
+        False, "--allow-unsigned", help="Allow a trusted legacy model without a signature."
+    ),
+) -> None:
+    """
+    Compute principal adverse-action reasons per row from folded SHAP values.
+
+    Example:
+        autoxgb reasons model.pkl applicants.csv --codes reason_codes.yaml -o reasons.json
+    """
+    import csv
+    import json
+
+    from autoxgb import AutoXGBTrainer
+    from autoxgb.explainability.reason_codes import compute_reason_codes
+    from autoxgb.governance.errors import GovernanceError
+    from autoxgb.workspace import scoring_guard_for_file
+
+    if not model_path.exists():
+        console.print(f"[red]✗[/red] Model file not found: {model_path}")
+        raise typer.Exit(code=1)
+    if not data_path.exists():
+        console.print(f"[red]✗[/red] Data file not found: {data_path}")
+        raise typer.Exit(code=1)
+
+    try:
+        df = _load_dataframe(data_path)
+    except Exception as e:
+        console.print(f"[red]✗[/red] Error loading data: {e}")
+        raise typer.Exit(code=1)
+    if df is None:
+        console.print(f"[red]✗[/red] Unsupported file format: {data_path.suffix}")
+        raise typer.Exit(code=1)
+
+    try:
+        trainer = AutoXGBTrainer.load(model_path, verify=not allow_unsigned)
+    except Exception as e:
+        console.print(f"[red]✗[/red] Error loading model: {e}")
+        raise typer.Exit(code=1)
+
+    try:
+        record = scoring_guard_for_file(model_path, df, labelled=False, source="reasons")
+    except GovernanceError as e:
+        console.print(f"[red]✗[/red] {e.message}")
+        raise typer.Exit(code=1)
+
+    try:
+        result = compute_reason_codes(
+            trainer,
+            df,
+            max_reasons=max_reasons,
+            codes=codes,
+            n_background=n_samples,
+        )
+    except Exception as e:
+        console.print(f"[red]✗[/red] Error computing reason codes: {e}")
+        raise typer.Exit(code=1)
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if output.suffix.lower() == ".csv":
+        fieldnames = ["row_index", "prediction", "probability", "codes_sha256"]
+        for rank in range(1, max_reasons + 1):
+            fieldnames.extend(
+                [
+                    f"reason_{rank}_code",
+                    f"reason_{rank}_feature",
+                    f"reason_{rank}_text",
+                    f"reason_{rank}_contribution",
+                ]
+            )
+        with open(output, "w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=fieldnames)
+            writer.writeheader()
+            for row in result["rows"]:
+                flat: dict[str, object] = {
+                    "row_index": row["row_index"],
+                    "prediction": row["prediction"],
+                    "probability": row.get("probability", ""),
+                    "codes_sha256": result["codes_sha256"] or "",
+                }
+                for r in row["reasons"]:
+                    rank = r["rank"]
+                    flat[f"reason_{rank}_code"] = r["code"]
+                    flat[f"reason_{rank}_feature"] = r["feature"]
+                    flat[f"reason_{rank}_text"] = r["text"]
+                    flat[f"reason_{rank}_contribution"] = r["contribution"]
+                writer.writerow(flat)
+    else:
+        output.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    record()
+    console.print(f"[green]✓[/green] Wrote reason codes for {result['n_rows']} rows to {output}")
+
+
+@app.command()
 def backup(
     out: Path = typer.Option(..., "--out", help="New .tar.gz archive"),
     data_dir: Path = typer.Option(Path("./data"), "--data-dir", "-d"),
