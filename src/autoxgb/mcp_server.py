@@ -69,6 +69,10 @@ recorded in its ledger.
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 WRITES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+# Scoring/explanation tools carry readOnlyHint=False because they append
+# holdout_scored audit entries for governed models, while staying in the HTTP
+# ``read`` scope so read-only MCP tokens match REST ``POST /api/models/{id}/predict``.
+READ_SCOPE_TOOLS: frozenset[str] = frozenset({"predict", "explain_model", "adverse_action_reasons"})
 
 
 @dataclass
@@ -516,7 +520,7 @@ def http_app(mcp: Any, kind: str = "streamable-http", tokens: Any = None) -> Any
         app = factory()
     if tokens is None:
         return app
-    return MCPTokenGuard(app, tokens, mcp_tool_scope(mcp))
+    return MCPTokenGuard(app, tokens, mcp_tool_scope(mcp, read_tools=READ_SCOPE_TOOLS))
 
 
 def main(

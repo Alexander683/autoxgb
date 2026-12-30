@@ -31,7 +31,9 @@ It is built on the official MCP Python SDK and works with SDK 1.x (`FastMCP`) an
 `predict`, `explain_model`, `adverse_action_reasons`, `check_stability`, and
 `compare_models` carry `readOnlyHint: false` because scoring or explaining a
 governed model on rows in its out-of-time holdout appends a ledger entry (and
-`check_stability` / `compare_models` also save inventory records).
+`check_stability` / `compare_models` also save inventory records). For HTTP
+bearer-token auth, `predict`, `explain_model`, and `adverse_action_reasons`
+stay in the `read` scope (matching REST `POST /api/models/{id}/predict`).
 
 Resources: `autoxgb://models` (JSON) and `autoxgb://models/{model_id}/card` (Markdown).
 Prompt: `walk_forward_study(path, target, time_column)`.

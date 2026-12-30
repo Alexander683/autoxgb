@@ -1,1 +1,1 @@
-Annotated the `predict`, `explain_model`, and `adverse_action_reasons` MCP tools with `readOnlyHint: false` so their annotations reflect that scoring a governed model on holdout rows appends `holdout_scored` ledger entries (refs #262).
+Annotated the `predict`, `explain_model`, and `adverse_action_reasons` MCP tools with `readOnlyHint: false` to reflect governed `holdout_scored` ledger recording while keeping them in the HTTP `read` scope (refs #262).
